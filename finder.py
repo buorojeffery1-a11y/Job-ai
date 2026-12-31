@@ -10,7 +10,11 @@ import urllib.request
 
 API = "https://www.freelancer.com/api/projects/0.1/projects/active/"
 SEARCHES = ["web scraping", "data entry"]  # edit: what your agent can do
-SKIP = ["phone call", "video call", "on-site", "onsite"]
+# A job must mention at least one of these...
+NEED = ["scrap", "data entry", "data extraction", "excel", "spreadsheet", "copy typ"]
+# ...and none of these.
+SKIP = ["phone call", "video call", "on-site", "onsite", "commission", "voice",
+        "sales", "site verification"]
 HOURS = 6  # keep the same as the schedule in the workflow
 
 
@@ -27,7 +31,9 @@ def find_jobs():
         params = urllib.parse.urlencode({"query": query, "limit": 50, "compact": "true"})
         for p in get_json(f"{API}?{params}")["result"]["projects"]:
             text = f"{p.get('title', '')} {p.get('preview_description', '')}".lower()
-            if p.get("time_submitted", 0) >= cutoff and not any(w in text for w in SKIP):
+            if (p.get("time_submitted", 0) >= cutoff
+                    and any(w in text for w in NEED)
+                    and not any(w in text for w in SKIP)):
                 jobs[p["id"]] = p
     return sorted(jobs.values(), key=lambda p: p["time_submitted"], reverse=True)
 
