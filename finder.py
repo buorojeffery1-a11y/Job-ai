@@ -1,6 +1,6 @@
-"""Find new Freelancer.com projects and send matches to Telegram.
+"""Find new Freelancer.com projects, save them to Supabase, notify on Telegram.
 
-Read-only: it never bids or logs in. Uses only the Python standard library.
+Read-only on Freelancer: it never bids or logs in. Standard library only.
 """
 import json
 import os
@@ -18,8 +18,9 @@ SKIP = ["phone call", "video call", "on-site", "onsite", "commission", "voice",
 HOURS = 6  # keep the same as the schedule in the workflow
 
 
-def get_json(url, data=None):
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": "job-ai/0.1"})
+def get_json(url, data=None, headers=None):
+    req = urllib.request.Request(
+        url, data=data, headers={"User-Agent": "job-ai/0.1", **(headers or {})})
     with urllib.request.urlopen(req, timeout=30) as res:
         return json.load(res)
 
@@ -38,15 +39,36 @@ def find_jobs():
     return sorted(jobs.values(), key=lambda p: p["time_submitted"], reverse=True)
 
 
-def describe(p):
+def row(p):
     budget = p.get("budget") or {}
-    code = (p.get("currency") or {}).get("code", "")
-    return (f"{p.get('title')}\n"
-            f"{budget.get('minimum')}-{budget.get('maximum')} {code} ({p.get('type')})\n"
-            f"https://www.freelancer.com/projects/{p.get('seo_url')}")
+    return {
+        "id": p["id"],
+        "title": p.get("title") or "Untitled",
+        "budget_min": budget.get("minimum"),
+        "budget_max": budget.get("maximum"),
+        "currency": (p.get("currency") or {}).get("code"),
+        "job_type": p.get("type"),
+        "url": f"https://www.freelancer.com/projects/{p.get('seo_url')}",
+    }
 
 
-def send(text):
+def save(rows):
+    """Store rows and return only those not seen before."""
+    base = os.getenv("SUPABASE_URL")
+    key = os.getenv("SUPABASE_SERVICE_KEY")
+    if not (base and key and rows):
+        return rows
+    headers = {"apikey": key, "Content-Type": "application/json",
+               "Prefer": "resolution=ignore-duplicates,return=representation"}
+    if key.startswith("eyJ"):  # older JWT-style keys
+        headers["Authorization"] = f"Bearer {key}"
+    url = f"{base.rstrip('/')}/rest/v1/jobs?on_conflict=id"
+    return get_json(url, data=json.dumps(rows).encode(), headers=headers)
+
+
+def send(r):
+    text = (f"{r['title']}\n{r['budget_min']}-{r['budget_max']} "
+            f"{r['currency']} ({r['job_type']})\n{r['url']}")
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat = os.getenv("TELEGRAM_CHAT_ID")
     if not (token and chat):
@@ -58,7 +80,7 @@ def send(text):
 
 
 if __name__ == "__main__":
-    found = find_jobs()
-    print(f"{len(found)} new matching jobs")
-    for job in found[:15]:
-        send(describe(job))
+    new = save([row(p) for p in find_jobs()])
+    print(f"{len(new)} new matching jobs")
+    for job in new[:15]:
+        send(job)
