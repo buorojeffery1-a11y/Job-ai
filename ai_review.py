@@ -7,7 +7,8 @@ import os
 import time
 import urllib.request
 
-MODEL = "gemini-flash-latest"
+# tried in order; the lighter one is a backup when the first is busy
+MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest"]
 LIMIT = 8  # jobs per run, to stay within free limits
 
 PROMPT = """You screen freelance jobs for a beginner who uses AI tools.
@@ -34,6 +35,23 @@ def call(url, data=None, headers=None, method=None):
     return json.loads(body) if body else None
 
 
+def ask(text, key):
+    for attempt, model in enumerate(MODELS):
+        try:
+            reply = call(
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model}:generateContent",
+                {"contents": [{"parts": [{"text": PROMPT + text}]}],
+                 "generationConfig": {"responseMimeType": "application/json"}},
+                {"x-goog-api-key": key})
+            return json.loads(reply["candidates"][0]["content"]["parts"][0]["text"])
+        except Exception as error:
+            print(f"{model} failed: {error}")
+            if attempt == len(MODELS) - 1:
+                raise
+            time.sleep(5)
+
+
 def main():
     gemini = os.getenv("GEMINI_API_KEY")
     key = os.getenv("SUPABASE_SERVICE_KEY")
@@ -52,16 +70,9 @@ def main():
         try:
             post = call("https://www.freelancer.com/api/projects/0.1/projects/"
                         f"{job['id']}/?full_description=true")["result"]
-            text = f"{job['title']}\n{post.get('description', '')}"[:6000]
-            reply = call(
-                "https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{MODEL}:generateContent",
-                {"contents": [{"parts": [{"text": PROMPT + text}]}],
-                 "generationConfig": {"responseMimeType": "application/json"}},
-                {"x-goog-api-key": gemini})
-            out = json.loads(reply["candidates"][0]["content"]["parts"][0]["text"])
+            out = ask(f"{job['title']}\n{post.get('description', '')}"[:6000], gemini)
             score = max(0, min(10, int(out["score"])))
-            draft = (f"AI fit {score}/10: {out['reason']}\n\n{out['draft']}")
+            draft = f"AI fit {score}/10: {out['reason']}\n\n{out['draft']}"
             call(f"{table}?id=eq.{job['id']}",
                  {"score": score, "draft": draft, "ai_checked": True}, db, "PATCH")
             done += 1
