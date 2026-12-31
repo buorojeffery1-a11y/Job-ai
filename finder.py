@@ -19,7 +19,7 @@ SKIP = ["phone call", "video call", "on-site", "onsite", "commission", "voice",
 RESTRICTED = re.compile(
     r"\b(malaysians|indians|pakistanis|bangladeshis|filipinos|americans|"
     r"residents|locals|citizens)\s+only\b")
-HOURS = 6  # keep the same as the schedule in the workflow
+HOURS = 24  # wider than the schedule; the database ignores repeats
 
 
 def get_json(url, data=None, headers=None):
@@ -49,9 +49,12 @@ def draft(text):
 def find_jobs():
     cutoff = time.time() - HOURS * 3600
     jobs = {}
+    seen_total = 0
     for query in SEARCHES:
         params = urllib.parse.urlencode({"query": query, "limit": 50, "compact": "true"})
-        for p in get_json(f"{API}?{params}")["result"]["projects"]:
+        projects = get_json(f"{API}?{params}")["result"]["projects"]
+        seen_total += len(projects)
+        for p in projects:
             text = f"{p.get('title', '')} {p.get('preview_description', '')}".lower()
             points = score(text)
             if p.get("time_submitted", 0) >= cutoff and points:
@@ -67,6 +70,7 @@ def find_jobs():
                     "score": points,
                     "draft": draft(text),
                 }
+    print(f"Checked {seen_total} listings, {len(jobs)} fit")
     return sorted(jobs.values(), key=lambda j: j["score"], reverse=True)
 
 
