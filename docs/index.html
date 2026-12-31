@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job AI</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px system-ui,sans-serif;margin:0 auto;max-width:40rem;padding:16px}
+input,button,select{font:inherit;padding:10px;margin:4px 0;box-sizing:border-box}
+input{width:100%}
+article{border:1px solid #8886;border-radius:12px;padding:12px;margin:12px 0}
+h2{font-size:1rem;margin:0 0 6px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<h1>Job AI</h1>
+<form id="login">
+<input id="email" type="email" placeholder="Email" autocomplete="username" required>
+<input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+<button>Sign in</button>
+</form>
+<main id="app" hidden>
+<select id="filter">
+<option>new</option><option>liked</option><option>applied</option><option>skipped</option>
+</select>
+<button id="out">Sign out</button>
+<div id="list"></div>
+</main>
+<p id="msg" role="status"></p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// The publishable key is safe to expose: database rules limit who can read.
+const db = supabase.createClient('https://chskrbkkygzipnaugbtf.supabase.co',
+  'sb_publishable_s57W5s1KJP7pp_ljBxcBbQ_rH8sLTtS');
+const $ = id => document.getElementById(id);
+const say = text => $('msg').textContent = text;
+function el(tag, text, parent) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+async function load() {
+  const { data, error } = await db.from('jobs').select('*')
+    .eq('status', $('filter').value)
+    .order('found_at', { ascending: false }).limit(50);
+  $('list').replaceChildren();
+  if (error) return say(error.message);
+  say(data.length ? '' : 'No jobs here yet.');
+  for (const job of data) {
+    const card = el('article', '', $('list'));
+    el('h2', job.title, card);
+    el('p', `${job.budget_min ?? '?'}-${job.budget_max ?? '?'} ${job.currency ?? ''}`, card);
+    if (job.url.startsWith('https://www.freelancer.com/')) {
+      const link = el('a', 'Open job', el('p', '', card));
+      link.href = job.url; link.target = '_blank'; link.rel = 'noopener';
+    }
+    el('p', job.draft ?? '', card);
+    el('button', 'Copy draft', card).onclick = () =>
+      navigator.clipboard.writeText(job.draft ?? '').then(() => say('Copied'));
+    for (const status of ['liked', 'applied', 'skipped']) {
+      el('button', status, card).onclick = async () => {
+        const { error } = await db.from('jobs').update({ status }).eq('id', job.id);
+        if (error) say(error.message); else card.remove();
+      };
+    }
+  }
+}
+function show(session) {
+  $('login').hidden = !!session;
+  $('app').hidden = !session;
+  if (session) load();
+}
+$('login').onsubmit = async e => {
+  e.preventDefault();
+  const { data, error } = await db.auth.signInWithPassword(
+    { email: $('email').value, password: $('password').value });
+  if (error) return say(error.message);
+  show(data.session);
+};
+$('out').onclick = async () => { await db.auth.signOut(); show(null); };
+$('filter').onchange = load;
+db.auth.getSession().then(({ data }) => show(data.session));
+</script>
+</body>
+</html>
