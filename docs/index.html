@@ -7,11 +7,10 @@
 <style>
 :root{color-scheme:light dark}
 body{font:16px system-ui,sans-serif;margin:0 auto;max-width:40rem;padding:16px}
-input,button,select{font:inherit;padding:10px;margin:4px 0;box-sizing:border-box}
-input{width:100%}
+input,button,select,textarea{font:inherit;padding:10px;margin:4px 0;box-sizing:border-box}
+input,textarea{width:100%}
 article{border:1px solid #8886;border-radius:12px;padding:12px;margin:12px 0}
 h2{font-size:1rem;margin:0 0 6px;overflow-wrap:anywhere}
-article p{white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -22,8 +21,13 @@ article p{white-space:pre-wrap}
 <button>Sign in</button>
 </form>
 <main id="app" hidden>
+<details><summary>My CV</summary>
+<input id="name" placeholder="Full name">
+<textarea id="cv" rows="10" placeholder="Paste your CV. No ID or bank numbers."></textarea>
+<button id="save">Save CV</button>
+</details>
 <select id="filter">
-<option>new</option><option>liked</option><option>applied</option><option>skipped</option>
+<option>new</option><option>liked</option><option>approved</option><option>applied</option><option>skipped</option>
 </select>
 <button id="out">Sign out</button>
 <div id="list"></div>
@@ -45,33 +49,48 @@ function el(tag, text, parent) {
 async function load() {
   const { data, error } = await db.from('jobs').select('*')
     .eq('status', $('filter').value)
-    .order('found_at', { ascending: false }).limit(50);
+    .order('score', { ascending: false, nullsFirst: false }).limit(50);
   $('list').replaceChildren();
   if (error) return say(error.message);
   say(data.length ? '' : 'No jobs here yet.');
   for (const job of data) {
     const card = el('article', '', $('list'));
     el('h2', job.title, card);
-    if (job.budget_min != null) el('p', `${job.budget_min}-${job.budget_max ?? '?'} ${job.currency ?? ''}`, card);
     if (job.url.startsWith('https://')) {
       const link = el('a', 'Open job', el('p', '', card));
       link.href = job.url; link.target = '_blank'; link.rel = 'noopener';
     }
-    el('p', job.draft ?? '', card);
-    el('button', 'Copy draft', card).onclick = () =>
-      navigator.clipboard.writeText(job.draft ?? '').then(() => say('Copied'));
-    for (const status of ['liked', 'applied', 'skipped']) {
-      el('button', status, card).onclick = async () => {
-        const { error } = await db.from('jobs').update({ status }).eq('id', job.id);
-        if (error) say(error.message); else card.remove();
-      };
+    el('p', job.apply_email ? `Email to: ${job.apply_email}` : 'No application email: apply on the site.', card);
+    const box = el('textarea', '', card);
+    box.rows = 8; box.value = job.draft ?? '';
+    el('button', 'Copy', card).onclick = () =>
+      navigator.clipboard.writeText(box.value).then(() => say('Copied'));
+    const move = async (status) => {
+      const { error } = await db.from('jobs').update({ status, draft: box.value }).eq('id', job.id);
+      if (error) say(error.message); else card.remove();
+    };
+    el('button', 'liked', card).onclick = () => move('liked');
+    if (job.status === 'liked' && job.letter_ready && job.apply_email) {
+      el('button', 'Approve & send', card).onclick = () => move('approved');
     }
+    el('button', 'applied', card).onclick = () => move('applied');
+    el('button', 'skipped', card).onclick = () => move('skipped');
   }
 }
+async function loadProfile() {
+  const { data } = await db.from('profile').select('*').maybeSingle();
+  $('name').value = data?.full_name ?? '';
+  $('cv').value = data?.cv ?? '';
+}
+$('save').onclick = async () => {
+  const { error } = await db.from('profile')
+    .upsert({ id: 1, full_name: $('name').value, cv: $('cv').value });
+  say(error ? error.message : 'CV saved');
+};
 function show(session) {
   $('login').hidden = !!session;
   $('app').hidden = !session;
-  if (session) load();
+  if (session) { load(); loadProfile(); }
 }
 $('login').onsubmit = async e => {
   e.preventDefault();
