@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job AI work</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px system-ui,sans-serif;margin:0 auto;max-width:40rem;padding:16px}
+button,textarea{font:inherit;padding:10px;margin:4px 0;box-sizing:border-box}
+textarea{width:100%}
+</style>
+</head>
+<body>
+<h1>Work</h1>
+<p><a href="./">Back to jobs</a> (sign in there first)</p>
+<textarea id="task" rows="3" placeholder="What the client wants"></textarea>
+<textarea id="material" rows="8" placeholder="Paste the text or data. No private details."></textarea>
+<button id="add">Save task</button>
+<p id="msg" role="status"></p>
+<div id="list"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db = supabase.createClient('https://chskrbkkygzipnaugbtf.supabase.co',
+  'sb_publishable_s57W5s1KJP7pp_ljBxcBbQ_rH8sLTtS');
+const $ = id => document.getElementById(id);
+function el(tag, text, parent) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+async function load() {
+  const { data, error } = await db.from('tasks').select('*')
+    .order('id', { ascending: false }).limit(10);
+  $('list').replaceChildren();
+  if (error) return ($('msg').textContent = 'Sign in on the jobs page first.');
+  for (const t of data) {
+    el('h3', t.instructions.slice(0, 80), $('list'));
+    const box = el('textarea', '', $('list'));
+    box.rows = 8; box.readOnly = true;
+    box.value = t.result ?? 'Waiting for the next run';
+    el('button', 'Copy', $('list')).onclick = () => navigator.clipboard.writeText(box.value);
+    el('button', 'Delete', $('list')).onclick = async () => {
+      await db.from('tasks').delete().eq('id', t.id); load();
+    };
+  }
+}
+$('add').onclick = async () => {
+  const { error } = await db.from('tasks')
+    .insert({ instructions: $('task').value, material: $('material').value });
+  $('msg').textContent = error ? error.message : 'Saved';
+  if (!error) { $('task').value = ''; $('material').value = ''; load(); }
+};
+load();
+</script>
+</body>
+</html>
