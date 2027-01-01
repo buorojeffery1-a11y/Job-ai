@@ -11,6 +11,7 @@ input,button,select{font:inherit;padding:10px;margin:4px 0;box-sizing:border-box
 input{width:100%}
 article{border:1px solid #8886;border-radius:12px;padding:12px;margin:12px 0}
 h2{font-size:1rem;margin:0 0 6px;overflow-wrap:anywhere}
+article p{white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -51,8 +52,8 @@ async function load() {
   for (const job of data) {
     const card = el('article', '', $('list'));
     el('h2', job.title, card);
-    el('p', `${job.budget_min ?? '?'}-${job.budget_max ?? '?'} ${job.currency ?? ''}`, card);
-    if (job.url.startsWith('https://www.freelancer.com/')) {
+    if (job.budget_min != null) el('p', `${job.budget_min}-${job.budget_max ?? '?'} ${job.currency ?? ''}`, card);
+    if (job.url.startsWith('https://')) {
       const link = el('a', 'Open job', el('p', '', card));
       link.href = job.url; link.target = '_blank'; link.rel = 'noopener';
     }
